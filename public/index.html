@@ -9,7 +9,14 @@
 <nav class="viewSwitch segmented" aria-label="Log views"><button id="logViewButton" type="button" aria-pressed="true" aria-controls="logView">Daily log</button><button id="patternsButton" type="button" aria-pressed="false" aria-controls="patternsView">Schedule &amp; patterns</button></nav>
 <div id="logView">
 <section class="totals" aria-label="Today's totals"><div><span>Feedings today</span><strong id="feedCount">0</strong><small class="metricAverage" id="feedAverage" title="Daily average over the past 168 hours, including days with no entries.">0 feedings/day avg</small></div><div><span>Bottle today</span><strong id="bottleTotal">0 mL</strong><small class="metricAverage" id="bottleAverage" title="Daily average over the past 168 hours, including days with no entries.">0 mL/day avg</small></div><div><span>Pumped today</span><strong id="pumpTotal">0 mL</strong><small class="metricAverage" id="pumpAverage" title="Daily average over the past 168 hours, including days with no entries.">0 mL/day avg</small></div></section>
-<section class="since pair" aria-label="Time since last session"><div class="card"><span>Last feeding started</span><strong id="lastFeed">No entries yet</strong></div><div class="card"><span>Last pumping started</span><strong id="lastPump">No entries yet</strong></div></section><div class="columns"><section class="card"><p class="eyebrow">A NEW ENTRY</p><h2 id="formTitle">What are we logging?</h2><button id="cancelEdit" class="quiet full" hidden>Cancel editing</button>
+<section class="since" aria-label="Time since last session">
+<div class="card"><span>Last feeding started</span><strong id="lastFeed">No entries yet</strong></div>
+<div class="card"><span>Last pumping started</span><strong id="lastPump">No entries yet</strong></div>
+<div class="card" id="sleepSummary">
+  <div><span id="sleepLabel">Last nap ended</span><strong id="sleepElapsed">No naps yet</strong></div>
+  <button type="button" id="dashboardWakeNow" class="secondary wakeNow" hidden>Wake Now</button>
+</div>
+</section><div class="columns"><section class="card"><p class="eyebrow">A NEW ENTRY</p><h2 id="formTitle">What are we logging?</h2><button id="cancelEdit" class="quiet full" hidden>Cancel editing</button>
 <fieldset id="kindFields"><div class="segmented" role="group" aria-label="Entry type"><button type="button" data-kind="bottle" aria-pressed="false">Bottle</button><button type="button" data-kind="nursing" aria-pressed="false">Breastfeed</button><button type="button" data-kind="pump" aria-pressed="false">Pump</button><button type="button" data-kind="sleep" aria-pressed="false">Sleep</button></div></fieldset>
 <form id="entryForm" hidden><fieldset id="entryFields">
 <label><span id="whenLabel">When</span><input id="when" type="datetime-local" required></label>

@@ -3,6 +3,11 @@ const assert=require('node:assert/strict');
 const baseURL=process.env.TEST_BASE_URL||'http://127.0.0.1:4173';
 const path=require('node:path'); require('node:fs').mkdirSync(path.join(__dirname,'../test-results'),{recursive:true});
 async function exerciseSleep(page,values){
+ const dashboardWake=page.locator('#sleepSummary').getByRole('button',{name:'Wake Now'});
+ const wakeNow=page.locator('#entries').getByRole('button',{name:/^Wake Now/});
+ const sleepLabel=page.locator('#sleepLabel'),sleepElapsed=page.locator('#sleepElapsed');
+ assert.equal(await sleepElapsed.textContent(),'No naps yet');
+ assert.equal(await dashboardWake.count(),0);
  const times=await page.evaluate(()=>{
    const now=new Date();
    const local=(days,hour,minute=0)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()-days,hour,minute);
@@ -21,17 +26,21 @@ async function exerciseSleep(page,values){
  assert.equal(await page.locator('#feedCount').textContent(),feeds);
  await page.reload();
  await page.locator('#tracker').waitFor({state:'visible'});
+ assert.equal(await sleepLabel.textContent(),'Night sleep in progress');
+ assert.match(await sleepElapsed.textContent(),/asleep$/);
+ assert.equal(await dashboardWake.isVisible(),true);
  await page.locator('#patternsButton').click();
- await page.getByText('Night sleep in progress',{exact:true}).waitFor();
+ await page.locator('#patternsView').getByText('Night sleep in progress',{exact:true}).waitFor();
  await page.locator('#logViewButton').click();
  await page.locator('#sleepTab').click();
- const wakeNow=page.getByRole('button',{name:/^Wake Now/});
- assert.equal(await wakeNow.count(),0);
+ assert.equal(await wakeNow.count(),1);
  await page.getByRole('button',{name:/Set wake time/}).click();
  await page.locator('#wake').fill(times.wake);
  await page.locator('#save').click();
  await page.getByText('Changes saved to your shared sheet.',{exact:true}).waitFor();
  assert.equal(values.find(r=>r[0]===saved[0])[4],480);
+ assert.equal(await sleepLabel.textContent(),'Last nap ended');
+ assert.equal(await dashboardWake.count(),0);
  await page.locator('#entries .sleep .editButton').first().click();
  await page.locator('#wake').fill(times.corrected);
  await page.locator('#save').click();
@@ -61,6 +70,8 @@ async function exerciseSleep(page,values){
  values.push(nap);
  await page.locator('#refresh').click();
  await wakeNow.waitFor();
+ assert.equal(await sleepLabel.textContent(),'Nap in progress');
+ assert.equal(await dashboardWake.isVisible(),true);
  const manual=await page.getByRole('button',{name:/^Set wake time/}).boundingBox();
  const quick=await wakeNow.boundingBox();
  assert.equal(quick.y,manual.y);
@@ -68,6 +79,7 @@ async function exerciseSleep(page,values){
  await page.locator('[data-kind=bottle]').click();
  await page.locator('#notes').fill('Bottle draft');
  await page.clock.setFixedTime(now+2*60000);
+ await page.getByText('42 min asleep',{exact:true}).waitFor();
  const rowCount=values.length;
  await wakeNow.click();
  await page.getByText('Wake time saved.',{exact:true}).waitFor();
@@ -77,6 +89,8 @@ async function exerciseSleep(page,values){
  assert.match(await finished.textContent(),/Woke /);
  assert.equal(await finished.getByRole('button',{name:/^Edit/}).count(),1);
  assert.equal(await wakeNow.count(),0);
+ assert.equal(await sleepElapsed.textContent(),'0h 1m ago');
+ assert.equal(await dashboardWake.count(),0);
  assert.equal(await page.locator('#notes').inputValue(),'Bottle draft');
  assert.equal(await page.getByRole('button',{name:'Save bottle',exact:true}).isVisible(),true);
  await page.locator('#notes').fill('');
@@ -86,16 +100,51 @@ async function exerciseSleep(page,values){
  values.push(secondNap);
  await page.locator('#refresh').click();
  await wakeNow.waitFor();
+ await page.locator('#feedTab').click();
  await page.clock.setFixedTime(now+22*60000);
  // The other caregiver ends the nap while this page still shows it in progress.
  const otherCaregiverRow=[...secondNap];
  otherCaregiverRow[4]=12;
  values[values.length-1]=otherCaregiverRow;
- await wakeNow.click();
- await page.getByText('This nap already has a wake time. Showing the saved time.',{exact:true}).waitFor();
+ await dashboardWake.click();
+ await page.getByText('This sleep session already has a wake time. Showing the saved time.',{exact:true}).waitFor();
  assert.deepEqual(values.at(-1),otherCaregiverRow);
+ assert.equal(await sleepElapsed.textContent(),'0h 8m ago');
+ assert.equal(await dashboardWake.count(),0);
+ await page.locator('#sleepTab').click();
  assert.equal(await wakeNow.count(),0);
  assert.match(await page.locator('#entries article').filter({hasText:'Afternoon nap'}).textContent(),/12 min/);
+
+ const nightStart=new Date(now+22*60000).toISOString();
+ const night=['dashboard-night',nightStart,'sleep','','','night','Bassinet',nightStart];
+ values.push(night);
+ await page.locator('#feedTab').click();
+ await page.locator('#refresh').click();
+ await dashboardWake.waitFor();
+ assert.equal(await sleepLabel.textContent(),'Night sleep in progress');
+ await page.locator('.since').screenshot({path:path.join(__dirname,'../test-results/sleep-dashboard.png')});
+ await page.clock.setFixedTime(now+42*60000);
+ await dashboardWake.click();
+ await page.getByText('Wake time saved.',{exact:true}).waitFor();
+ assert.deepEqual(values.at(-1),[...night.slice(0,4),20,...night.slice(5),'','']);
+ assert.equal(await sleepLabel.textContent(),'Last nap ended');
+ assert.equal(await sleepElapsed.textContent(),'0h 28m ago');
+ assert.equal(await dashboardWake.count(),0);
+ assert.equal(await page.locator('#feedTab').getAttribute('aria-pressed'),'true');
+
+ const nextStart=new Date(now+42*60000).toISOString();
+ const nextNight=['night-after-feeding',nextStart,'sleep','','','night','',nextStart];
+ values.push(nextNight);
+ await page.locator('#sleepTab').click();
+ await page.locator('#refresh').click();
+ await wakeNow.waitFor();
+ await page.clock.setFixedTime(now+50*60000);
+ nextNight[4]=5;
+ await wakeNow.click();
+ await page.getByText('This sleep session already has a wake time. Showing the saved time.',{exact:true}).waitFor();
+ assert.equal(values.at(-1)[4],5);
+ assert.equal(await dashboardWake.count(),0);
+ assert.equal(await sleepElapsed.textContent(),'0h 36m ago');
 }
 (async()=>{
 const browser=await chromium.launch({headless:true,channel:'msedge'});

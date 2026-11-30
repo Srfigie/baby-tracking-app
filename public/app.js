@@ -4,6 +4,7 @@ const $=id=>document.getElementById(id), SCOPE='https://www.googleapis.com/auth/
 const SESSION_KEY='little-log.session.v1';
 let config={},token='',expires=0,epoch=0,timer,rows=[],kind=null,busy=false,ready=false,pending=null;
 let activity='feed',editing=null,showPatterns=false,supportsSleep=false;
+let dashboardSleep=null;
 const nursing={left:{elapsed:0,started:null},right:{elapsed:0,started:null}};
 let nursingStarted=false;
 try{config=JSON.parse(localStorage.getItem(KEY)||'{}');if(!config||typeof config!=='object'||Array.isArray(config))config={};}catch{config={};}
@@ -59,7 +60,7 @@ function paint(){
   $('connection').textContent=!navigator.onLine?'Offline':ready?'Shared sheet connected':token?'Choose your sheet':'Not connected';
   $('kindFields').disabled=busy; $('entryFields').disabled=busy; $('save').disabled=!ready||!navigator.onLine; $('cancelEdit').disabled=busy;
   $('refresh').disabled=$('patternRefresh').disabled=busy||!ready||!navigator.onLine;
-  for(const button of document.querySelectorAll('.editButton')){
+  for(const button of document.querySelectorAll('.editButton, .wakeNow')){
     button.disabled=busy||!!pending||(button.classList.contains('wakeNow')&&!navigator.onLine);
   }
   for(const id of ['signIn','chooseSheet','settingsButton','signOut'])$(id).disabled=busy;
@@ -75,7 +76,7 @@ function clearLog(){
   $('patternGroup').value='sleep';
   renderPatterns(rows,$('unit').value);
   renderAverages();
-  updateSince();
+  renderSince();
 }
 function clearSession(){forgetSession();epoch++;clearTimeout(timer);token='';expires=0;clearLog();if(!nursingStarted&&!editing&&!pending){$('entryForm').reset();$('when').value=localInput();$('unit').value=config.unit==='oz'?'oz':'ml';setKind(null);}paint();}
 function requireSession(){if(scriptMode()){if(!config.accessKey)throw Error('Enter your access key in Settings.');return;}if(!token||Date.now()>=expires){clearSession();throw Error('Your Google session expired. Connect again to continue.');}}
@@ -133,7 +134,7 @@ function render(){
   $('feedCount').textContent=sum.feeds;$('bottleTotal').textContent=volume(sum.bottle,unit);$('pumpTotal').textContent=volume(sum.pump,unit);
   $('sheetLink').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(config.sheetId)}/edit`;
   $('synced').textContent=`Updated ${new Date().toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})} · tap Refresh to update`;
-  updateSince();
+  renderSince();
   if(showPatterns&&ready)renderPatterns(rows,unit);
   const visible=rows.filter(r=>activity==='feed'?isFeed(r.kind):r.kind===activity);
   $('entries').replaceChildren();
@@ -157,12 +158,12 @@ function render(){
     edit.setAttribute('aria-label',edit.textContent+entryLabel);
     edit.onclick=()=>startEdit(entry);
     actions.append(edit);
-    if(sleep&&entry.detail==='nap'&&!wake&&supportsSleep){
+    if(sleep&&!wake&&supportsSleep){
       const button=document.createElement('button');
       button.className='secondary editButton wakeNow';
       button.textContent='Wake Now';
       button.setAttribute('aria-label',button.textContent+entryLabel);
-      button.onclick=()=>run(()=>wakeNapNow(entry));
+      button.onclick=()=>run(()=>wakeNow(entry));
       actions.append(button);
     }
     body.append(actions);
@@ -202,11 +203,11 @@ async function saveEdit(row,original){
   try{await api(`${sheetBase()}/values/${encodeURIComponent(`'${TAB}'!A${rowNumber}:J${rowNumber}`)}?valueInputOption=RAW`,{method:'PUT',body:JSON.stringify({values:[row]})});}
   catch(error){throw Error(error.message+' Edit not confirmed. Refresh and inspect the entry before retrying.');}
 }
-async function wakeNapNow(entry){
-  if(editing?.id===entry.id)throw Error('Save or cancel your edits to this nap first.');
+async function wakeNow(entry){
+  if(editing?.id===entry.id)throw Error('Save or cancel your edits to this sleep entry first.');
   // Sleep durations use whole minutes. Rounding up could put the wake time in the future.
   const minutes=Math.floor((Date.now()-Date.parse(entry.when))/60000);
-  if(minutes<1)throw Error('The nap must be at least one minute long to record a wake time.');
+  if(minutes<1)throw Error('Sleep must last at least one minute to record a wake time.');
   // Sheets omits trailing empty cells, while Apps Script expects all ten columns.
   const row=Array.from({length:10},(_,i)=>entry.raw[i]??'');
   row[4]=minutes;
@@ -215,9 +216,9 @@ async function wakeNapNow(entry){
     if(!ready)throw error;
     // A rejected or unconfirmed edit may already have a wake time in the shared log.
     try{await load();}catch{throw error;}
-    const latest=rows.find(r=>r.id===entry.id&&r.kind==='sleep'&&r.detail==='nap');
+    const latest=rows.find(r=>r.id===entry.id&&r.kind==='sleep');
     if(!latest||!wakeTime(latest))throw error;
-    say('This nap already has a wake time. Showing the saved time.');
+    say('This sleep session already has a wake time. Showing the saved time.');
     return;
   }
   try{await load();say('Wake time saved.');}
@@ -333,7 +334,26 @@ if(document.modelContext?.registerTool){try{Promise.resolve(document.modelContex
 paint();
 
 function clock(seconds){return `${Math.floor(seconds/60).toString().padStart(2,'0')}:${(seconds%60).toString().padStart(2,'0')}`;}
-function updateSince(){$('lastFeed').textContent=elapsedLabel(rows.find(r=>isFeed(r.kind))?.when);$('lastPump').textContent=elapsedLabel(rows.find(r=>r.kind==='pump')?.when);}
+function renderSince(){
+  const active=rows.find(entry=>entry.kind==='sleep'&&!entry.minutes);
+  dashboardSleep=active||rows.find(entry=>entry.kind==='sleep'&&entry.detail==='nap');
+  $('sleepLabel').textContent=active?(active.detail==='nap'?'Nap in progress':'Night sleep in progress'):'Last nap ended';
+  const button=$('dashboardWakeNow');
+  button.hidden=!active||!supportsSleep;
+  button.onclick=active?()=>run(()=>wakeNow(active)):null;
+  updateSince();
+}
+function updateSince(){
+  $('lastFeed').textContent=elapsedLabel(rows.find(r=>isFeed(r.kind))?.when);
+  $('lastPump').textContent=elapsedLabel(rows.find(r=>r.kind==='pump')?.when);
+  const display=$('sleepElapsed');
+  if(!dashboardSleep)display.textContent='No naps yet';
+  else if(dashboardSleep.minutes)display.textContent=elapsedLabel(wakeTime(dashboardSleep).toISOString());
+  else{
+    const minutes=Math.max(0,Math.floor((Date.now()-Date.parse(dashboardSleep.when))/60000));
+    display.textContent=durationText(minutes)+' asleep';
+  }
+}
 function pauseNursing(){for(const side of ['left','right']){const t=nursing[side];if(t.started!==null){t.elapsed+=Date.now()-t.started;t.started=null;}}}
 function updateNursing(){const left=timerSeconds(nursing.left),right=timerSeconds(nursing.right);$('leftClock').textContent=clock(left);$('rightClock').textContent=clock(right);$('timerTotal').textContent=clock(left+right);for(const side of ['left','right'])$(side+'Timer').textContent=(nursing[side].started===null?'Start ':'Pause ')+side;
   $('minutes').readOnly=kind==='nursing'&&nursingStarted;$('side').disabled=kind==='nursing'&&nursingStarted;
