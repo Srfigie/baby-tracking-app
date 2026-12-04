@@ -19,29 +19,37 @@ export default {
       return error(503, 'The relay is missing its Apps Script deployment URL.');
     }
 
+    let stage = 'send the request to Apps Script';
     try {
       const signal = AbortSignal.timeout(25000);
       const upstream = await fetch(env.APPS_SCRIPT_URL, {
         method: 'POST',
-        body: request.body,
+        body: await request.text(),
         headers: {'Content-Type': 'text/plain;charset=utf-8'},
         redirect: 'manual',
         signal,
       });
       let response = upstream;
       if (upstream.status === 302 || upstream.status === 303) {
-        const location = new URL(upstream.headers.get('Location'));
+        stage = 'follow the Apps Script response redirect';
+        const redirectUrl = upstream.headers.get('Location');
+        if (!redirectUrl) return error(502, 'Apps Script did not include a response redirect URL.');
+        const location = new URL(redirectUrl);
         if (location.origin !== 'https://script.googleusercontent.com' || location.pathname !== '/macros/echo') {
           return error(502, 'Apps Script returned an unexpected redirect.');
         }
-        response = await fetch(location, {redirect:'error',signal});
+        response = await fetch(location.href, {redirect:'manual',signal});
+        if (response.status >= 300 && response.status < 400) {
+          return error(502, 'The Apps Script response host returned an additional redirect.');
+        }
       }
       if (!response.ok || !/^application\/json(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
         return error(502, 'Apps Script did not return JSON.');
       }
+      stage = 'read the Apps Script response';
       return Response.json(await response.json(), {headers});
     } catch {
-      return error(502, 'The relay could not complete the Apps Script request.');
+      return error(502, `The relay could not ${stage}.`);
     }
   },
 };
