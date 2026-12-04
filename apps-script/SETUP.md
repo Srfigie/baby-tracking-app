@@ -42,6 +42,15 @@ The script serializes its writes, rejects duplicate IDs with different contents,
 
 ## Troubleshooting
 
+### Optional Cloudflare relay
+
+The relay lets a phone call Cloudflare while the Worker calls your existing Apps Script deployment. Apps Script still checks the existing access key on every request.
+
+1. From the repository root, sign in to Cloudflare with `npx wrangler login`.
+2. Deploy with `npx wrangler deploy --config cloudflare/wrangler.toml --var "APPS_SCRIPT_URL:<your Apps Script /exec URL>"`. Replace the placeholder with your deployed URL. If your frontend uses a different origin, update `APP_ORIGIN` in the Wrangler config. The access key stays in the app and Apps Script.
+3. Deploy the updated frontend through the existing GitHub Pages workflow. In the app's **Settings**, keep the existing Apps Script URL and access key and fill in **Cloudflare relay URL** with the deployed Worker URL. Clearing this optional field restores the direct connection.
+4. On one phone, turn off mobile data and tap **Refresh** while connected to home Wi-Fi. Check for any earlier unconfirmed save before retrying it.
+
 - **Could not reach Apps Script:** Check `/exec`, deployment access **Anyone**, owner authorization, and Sheets advanced service. An HTML Google sign-in page instead of JSON indicates deployment access is wrong. Browser requests use `text/plain` POST bodies and follow Google's Content Service redirects; do not change them to JSON content-type or `no-cors`, which prevents reading a confirmed response.
 - **Access key rejected:** Match the saved key to the script's `ACCESS_KEY`; key comparison is case-sensitive.
 - **Sheet access or headers fail:** Confirm `SPREADSHEET_ID`, the script owner's Editor access, and the expected `BabyLog` columns.

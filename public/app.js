@@ -20,10 +20,10 @@ async function scriptApi(action,data={}){
   const current=epoch;
   let result;
   try{
-    const response=await fetch(config.scriptUrl,{method:'POST',credentials:'omit',redirect:'follow',cache:'no-store',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,key:config.accessKey,...data}),signal:AbortSignal.timeout(30000)});
+    const response=await fetch(config.relayUrl||config.scriptUrl,{method:'POST',credentials:'omit',redirect:config.relayUrl?'error':'follow',cache:'no-store',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,key:config.accessKey,...data}),signal:AbortSignal.timeout(30000)});
     if(!response.ok)throw Error();
     result=await response.json();
-  }catch{throw Error('Could not reach Apps Script. Check internet and the /exec deployment URL; deploy with access set to Anyone. Refresh before retrying a save.');}
+  }catch{throw Error(config.relayUrl?'Could not get a response from the Cloudflare relay. Check the relay URL and deployment. Refresh before retrying a save.':'Could not reach Apps Script. Check internet and the /exec deployment URL; deploy with access set to Anyone. Refresh before retrying a save.');}
   if(current!==epoch)throw Error('Settings changed. Connect again.');
   if(!result.ok){
     if(result.code==='unauthorized')clearLog();
@@ -279,7 +279,7 @@ $('chooseSheet').onclick=()=>run(async()=>{
     if(data.action===google.picker.Action.PICKED)run(()=>connectSheet(data.docs[0].id));
   }).build().setVisible(true);
 });
-function openSettings(){if(nursingStarted||editing||pending){say('Save or cancel the current entry before changing settings.',true);return;}for(const id of ['clientId','projectNumber','apiKey','scriptUrl','accessKey'])$(id).value=config[id]||'';$('connectionMode').value=config.mode||'script';updateSettingsMode();$('settings').showModal();}
+function openSettings(){if(nursingStarted||editing||pending){say('Save or cancel the current entry before changing settings.',true);return;}for(const id of ['clientId','projectNumber','apiKey','scriptUrl','relayUrl','accessKey'])$(id).value=config[id]||'';$('connectionMode').value=config.mode||'script';updateSettingsMode();$('settings').showModal();}
 $('settingsButton').onclick=openSettings;$('closeSettings').onclick=()=>$('settings').close();
 function updateSettingsMode(){const script=$('connectionMode').value==='script';$('scriptSettings').hidden=!script;$('googleSettings').hidden=script;for(const id of ['scriptUrl','accessKey'])$(id).required=script;for(const id of ['clientId','projectNumber','apiKey'])$(id).required=!script;}
 $('connectionMode').onchange=updateSettingsMode;
@@ -287,10 +287,11 @@ $('settingsForm').onsubmit=event=>{
   event.preventDefault();const mode=$('connectionMode').value;
   let next={mode,unit:$('unit').value};
   if(mode==='script'){
-    const scriptUrl=$('scriptUrl').value.trim(),accessKey=$('accessKey').value.trim();
+    const scriptUrl=$('scriptUrl').value.trim(),relayUrl=$('relayUrl').value.trim(),accessKey=$('accessKey').value.trim();
     if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(scriptUrl)){say('Enter the deployed Apps Script URL ending in /exec.',true);return;}
     if(!/^[a-f0-9]{64}$/i.test(accessKey)){say('Enter the 64-character access key generated during script setup.',true);return;}
-    next={...next,scriptUrl,accessKey};
+    if(relayUrl&&!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/?$/i.test(relayUrl)){$('relayUrl').setCustomValidity('Enter the HTTPS workers.dev URL for your relay.');$('relayUrl').reportValidity();return;}
+    next={...next,scriptUrl,relayUrl,accessKey};
   }else{
     const clientId=$('clientId').value.trim();
     if(!/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)){say('Enter a valid Google OAuth web client ID.',true);return;}
@@ -299,6 +300,7 @@ $('settingsForm').onsubmit=event=>{
   try{localStorage.setItem(KEY,JSON.stringify(next));}catch{say('Browser storage is unavailable. Allow site storage to remember setup.',true);return;}
   clearSession();config=next;$('settings').close();if(scriptMode())run(load);else say('Settings saved on this phone. Connect with Google to continue.');
 };
+$('relayUrl').oninput=()=>$('relayUrl').setCustomValidity('');
 $('forget').onclick=()=>{clearSession();config={};localStorage.removeItem(KEY);$('settingsForm').reset();$('settings').close();say('Settings removed from this phone. Your Google Sheet has not changed.');};
 $('signOut').onclick=()=>{if((nursingStarted||editing||pending)&&!confirm('Sign out and discard this unsaved session?'))return;resetEntry();pending=null;clearSession();say('Signed out of Milky Way. Your shared sheet is unchanged.');};
 window.addEventListener('offline',()=>{paint();say('You are offline. Connect to the internet to refresh or save entries.',true);});
