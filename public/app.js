@@ -18,13 +18,24 @@ const scriptMode=()=>config.mode==='script';
 async function scriptApi(action,data={}){
   if(!config.scriptUrl||!config.accessKey)throw Error('Enter the Apps Script URL and access key in Settings.');
   const current=epoch;
-  let result;
+  const {relayUrl,scriptUrl,accessKey}=config;
+  let response,result;
   try{
-    const response=await fetch(config.relayUrl||config.scriptUrl,{method:'POST',credentials:'omit',redirect:config.relayUrl?'error':'follow',cache:'no-store',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,key:config.accessKey,...data}),signal:AbortSignal.timeout(30000)});
-    if(!response.ok)throw Error();
-    result=await response.json();
-  }catch{throw Error(config.relayUrl?'Could not get a response from the Cloudflare relay. Check the relay URL and deployment. Refresh before retrying a save.':'Could not reach Apps Script. Check internet and the /exec deployment URL; deploy with access set to Anyone. Refresh before retrying a save.');}
+    response=await fetch(relayUrl||scriptUrl,{method:'POST',credentials:'omit',redirect:relayUrl?'error':'follow',cache:'no-store',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,key:accessKey,...data}),signal:AbortSignal.timeout(30000)});
+    result=await response.json().catch(()=>null);
+  }catch{}
   if(current!==epoch)throw Error('Settings changed. Connect again.');
+  const retry=action==='read'?'':' Refresh before retrying a save.';
+  if(relayUrl){
+    if(!response)throw Error('This device did not receive an HTTP response from the Cloudflare relay.'+retry);
+    if(!response.ok){
+      const detail=typeof result?.error==='string'?' '+result.error:'';
+      throw Error(`Cloudflare relay returned HTTP ${response.status}.${detail}${retry}`);
+    }
+    if(typeof result?.ok!=='boolean')throw Error('The Cloudflare relay returned an invalid response.'+retry);
+  }else if(!response?.ok||typeof result?.ok!=='boolean'){
+    throw Error('Could not reach Apps Script. Check internet and the /exec deployment URL; deploy with access set to Anyone. Refresh before retrying a save.');
+  }
   if(!result.ok){
     if(result.code==='unauthorized')clearLog();
     const error=Error(result.error||'Apps Script request failed.');

@@ -7,10 +7,20 @@ const env = {
   APPS_SCRIPT_URL: 'https://script.google.com/macros/s/test/exec',
 };
 const echo = 'https://script.googleusercontent.com/macros/echo?user_content_key=test';
-const request = origin => new Request('https://milky-way-relay.example/', {
+const request = (origin, body = '{}') => new Request('https://milky-way-relay.example/', {
   method: 'POST',
   headers: {Origin: origin, 'Content-Type': 'text/plain;charset=utf-8'},
-  body: '{}',
+  body,
+});
+
+test('relay retries a failed read once but never retries an append', async t => {
+  const upstream = t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Upstream unavailable');
+  });
+  assert.equal((await relay.fetch(request(env.APP_ORIGIN, '{"action":"read"}'), env)).status, 502);
+  assert.equal(upstream.mock.callCount(), 2);
+  assert.equal((await relay.fetch(request(env.APP_ORIGIN, '{"action":"append"}'), env)).status, 502);
+  assert.equal(upstream.mock.callCount(), 3);
 });
 
 test('relay forwards the POST once and retrieves JSON from the Google redirect', async t => {
